@@ -1,0 +1,242 @@
+// Prisma schema for Multi-Vendor Management System
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// Role-based access control
+model UserRole {
+  id    Int    @id @default(autoincrement())
+  name  String @unique
+  users User[]
+}
+
+// Organization status
+model OrganizationStatus {
+  id    Int    @id @default(autoincrement())
+  name  String @unique
+  organizations Organization[]
+}
+
+// User model
+model User {
+  id              String   @id @default(cuid())
+  email           String   @unique
+  firstName       String
+  lastName        String
+  password        String
+  roleId          Int      @default(3) // 3 = USER
+  role            UserRole @relation(fields: [roleId], references: [id])
+  isActive        Boolean  @default(true)
+  emailVerified   Boolean  @default(false)
+  profilePicture  String?
+  phoneNumber     String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  // Organization relationship
+  organizationId  String
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  
+  // User sessions
+  sessions        Session[]
+  
+  // Audit logs
+  auditLogs       AuditLog[]
+  
+  // User's orders
+  orders          Order[]
+  
+  @@map("users")
+}
+
+// Organization model
+model Organization {
+  id            String             @id @default(cuid())
+  name          String
+  slug          String             @unique
+  description   String?
+  logo          String?
+  website       String?
+  statusId      Int      @default(1) // 1 = ACTIVE
+  status        OrganizationStatus @relation(fields: [statusId], references: [id])
+  settings      String?            // JSON string for flexible settings storage
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+  
+  // Users in this organization
+  users         User[]
+  
+  // Organization-specific data
+  vendors       Vendor[]
+  products      Product[]
+  orders        Order[]
+  categories    Category[]
+  
+  @@map("organizations")
+}
+
+// Vendor model (for multi-vendor functionality)
+model Vendor {
+  id             String   @id @default(cuid())
+  name           String
+  email          String   @unique
+  phoneNumber    String?
+  description    String?
+  logo           String?
+  isActive       Boolean  @default(true)
+  commissionRate Float    @default(0.0) // Commission rate for this vendor
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  
+  // Organization relationship
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  
+  // Vendor-specific data
+  products       Product[]
+  orders         Order[]
+  
+  @@map("vendors")
+}
+
+// Product model
+model Product {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  sku         String   @unique
+  price       Float
+  costPrice   Float?
+  quantity    Int      @default(0)
+  minQuantity Int      @default(0)
+  isActive    Boolean  @default(true)
+  images      String?  // JSON string of image URLs
+  attributes  String?  // JSON string for flexible attributes storage
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  // Relationships
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  
+  vendorId       String?
+  vendor         Vendor?   @relation(fields: [vendorId], references: [id])
+  
+  categoryId     String?
+  category       Category? @relation(fields: [categoryId], references: [id])
+  
+  orderItems     OrderItem[]
+  
+  @@map("products")
+}
+
+// Category model
+model Category {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  slug        String   @unique
+  parentId    String?
+  parent      Category?  @relation("CategoryHierarchy", fields: [parentId], references: [id])
+  children    Category[] @relation("CategoryHierarchy")
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  // Organization relationship
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  
+  // Category-specific data
+  products   Product[]
+  
+  @@map("categories")
+}
+
+// Order model
+model Order {
+  id            String    @id @default(cuid())
+  orderNumber   String    @unique
+  status        String    @default("PENDING")
+  totalAmount   Float
+  taxAmount     Float     @default(0)
+  shippingCost  Float     @default(0)
+  discountAmount Float     @default(0)
+  paymentStatus String    @default("PENDING")
+  paymentMethod String?
+  shippingAddress String // JSON string for shipping address
+  billingAddress  String // JSON string for billing address
+  notes         String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  
+  // Relationships
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  
+  vendorId       String?
+  vendor         Vendor?   @relation(fields: [vendorId], references: [id])
+  
+  userId         String
+  user           User      @relation(fields: [userId], references: [id])
+  
+  orderItems     OrderItem[]
+  
+  @@map("orders")
+}
+
+// Order item model
+model OrderItem {
+  id        String  @id @default(cuid())
+  quantity  Int
+  unitPrice Float
+  totalPrice Float
+  createdAt DateTime @default(now())
+  
+  // Relationships
+  orderId   String
+  order     Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  
+  productId String
+  product   Product @relation(fields: [productId], references: [id])
+  
+  @@map("order_items")
+}
+
+// Session model for JWT session management
+model Session {
+  id        String   @id @default(cuid())
+  token     String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  ipAddress String?
+  userAgent String?
+  
+  @@map("sessions")
+}
+
+// Audit log model
+model AuditLog {
+  id          String   @id @default(cuid())
+  action      String
+  resource    String
+  resourceId  String?
+  oldValues   String? // JSON string for old values
+  newValues   String? // JSON string for new values
+  ipAddress   String?
+  userAgent   String?
+  createdAt   DateTime @default(now())
+  
+  // User who performed the action
+  userId      String
+  user        User     @relation(fields: [userId], references: [id])
+  
+  @@map("audit_logs")
+}

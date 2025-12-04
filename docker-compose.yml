@@ -1,0 +1,85 @@
+version: '3.8'
+
+services:
+  # PostgreSQL Database
+  postgres:
+    image: postgres:15-alpine
+    container_name: mvms_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: mvms_db
+      POSTGRES_USER: mvms_user
+      POSTGRES_PASSWORD: mvms_password
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./backend/prisma/init.sql:/docker-entrypoint-initdb.d/init.sql
+    networks:
+      - mvms_network
+
+  # Redis for caching and pub/sub
+  redis:
+    image: redis:7-alpine
+    container_name: mvms_redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - mvms_network
+
+  # Backend Node.js + GraphQL Yoga
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: mvms_backend
+    restart: unless-stopped
+    ports:
+      - "4000:4000"
+    environment:
+      NODE_ENV: development
+      DATABASE_URL: postgresql://mvms_user:mvms_password@postgres:5432/mvms_db
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: your-super-secret-jwt-key-change-in-production
+      JWT_EXPIRES_IN: 7d
+      PORT: 4000
+      CORS_ORIGIN: http://localhost:5173
+    depends_on:
+      - postgres
+      - redis
+    volumes:
+      - ./backend:/app
+      - /app/node_modules
+    networks:
+      - mvms_network
+
+  # Frontend React + Vite
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: mvms_frontend
+    restart: unless-stopped
+    ports:
+      - "5173:5173"
+    environment:
+      VITE_GRAPHQL_ENDPOINT: http://localhost:4000/graphql
+      VITE_WS_ENDPOINT: ws://localhost:4000/graphql
+    depends_on:
+      - backend
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    networks:
+      - mvms_network
+
+volumes:
+  postgres_data:
+  redis_data:
+
+networks:
+  mvms_network:
+    driver: bridge
